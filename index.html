@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>小数・分数 見える化アプリ</title>
+    <style>
+        :root {
+            --primary: #2196F3;
+            --primary-light: #E3F2FD;
+            --secondary: #FF9800;
+            --text: #37474F;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; font-family: sans-serif; }
+        body { background: #FAFAFA; color: var(--text); height: 100vh; display: flex; flex-direction: column; }
+        
+        /* Layout */
+        header { background: var(--primary); color: white; padding: 1rem; text-align: center; font-weight: bold; font-size: 1.2rem; display: flex; justify-content: space-between; align-items: center; }
+        main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; text-align: center; width: 100%; max-width: 1000px; margin: 0 auto; }
+        
+        .mode-select-container { display: flex; gap: 1rem; flex-wrap: wrap; justify-content: center; margin-bottom: 2rem; }
+        .mode-btn { padding: 1.5rem 2rem; font-size: 1.2rem; border: none; background: white; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); cursor: pointer; transition: 0.2s; font-weight: bold; color: var(--primary); min-width: 200px; }
+        .mode-btn:hover { transform: translateY(-2px); background: var(--primary-light); }
+
+        /* Visualization Area */
+        .viz-container { width: 100%; background: white; padding: 2rem 1rem; border-radius: 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); margin-bottom: 2rem; overflow-x: auto; min-height: 250px; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; }
+        svg { width: 100%; height: 150px; cursor: crosshair; }
+        .explanation { font-size: 1.2rem; margin-top: 1rem; color: var(--secondary); font-weight: bold; min-height: 2rem; }
+        
+        /* Controls */
+        .controls { display: flex; gap: 1rem; align-items: center; margin-bottom: 2rem; background: #EEE; padding: 10px; border-radius: 50px; }
+        .input-group { display: flex; align-items: center; background: white; padding: 0.5rem; border-radius: 8px; border: 2px solid #ddd; }
+        input[type="number"] { width: 60px; font-size: 1.5rem; border: none; text-align: center; outline: none; }
+        .fraction-inputs { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+        .fraction-inputs input { width: 50px; font-size: 1.2rem; border-bottom: 1px solid #ccc; padding: 2px; }
+        .fraction-inputs input:last-child { border-bottom: none; border-top: 2px solid black; }
+        
+        .btn { padding: 0.8rem 1.5rem; border: none; background: var(--primary); color: white; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 1rem; }
+        .btn:hover { opacity: 0.9; }
+        .btn-toggle { background: #9E9E9E; }
+        .btn-toggle.active { background: var(--secondary); }
+
+        /* Screens - Fix blank screen by defaulting Home to flex */
+        .screen { display: none; width: 100%; height: 100%; flex-direction: column; }
+        #screen-home { display: flex; } /* Show home by default */
+        #screen-app { }
+        
+        .screen.active { display: flex !important; }
+        
+        /* Error fallback */
+        #error-display { display: none; color: red; padding: 20px; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div id="error-display">エラーが発生しました。再読み込みしてください。</div>
+
+<!-- HOME -->
+<div id="screen-home" class="screen active">
+    <main>
+        <h1 style="font-size:3rem; color:var(--primary); margin-bottom:3rem;">小数・分数<br>見える化アプリ</h1>
+        <div class="mode-select-container" style="flex-direction:column;">
+            <button class="mode-btn" onclick="startMode('teach')">📖 おしえる (教示モード)</button>
+            <button class="mode-btn" onclick="startMode('practice')">✏️ れんしゅう (練習モード)</button>
+            <button class="mode-btn" onclick="startMode('timeattack')">⏱ タイムアタック</button>
+        </div>
+    </main>
+</div>
+
+<!-- APP -->
+<div id="screen-app" class="screen">
+    <header>
+        <button class="btn" style="background:transparent; border:1px solid white;" onclick="goHome()">🏠 もどる</button>
+        <span id="mode-title">教示モード</span>
+        <div id="timer" style="width:80px; visibility:hidden;">--:--</div>
+    </header>
+
+    <main>
+        <div id="question-area" style="font-size:1.2rem; margin-bottom:1rem; display:none;">
+            <span id="q-text">数直線が示す値を答えよう</span>
+            <span id="q-count" style="margin-left:1rem; font-size:1rem; color:#666;">(1/10)</span>
+        </div>
+
+        <div class="viz-container">
+            <svg id="svg-line" viewBox="0 0 800 150"></svg>
+            <div id="explanation" class="explanation"></div>
+            <div id="feedback" style="position:absolute; top:10px; right:20px; font-size:3rem; display:none;">⭕️</div>
+        </div>
+
+        <!-- Inputs Area -->
+        <div class="controls" id="input-area">
+            <div style="display:flex; gap:0.5rem;">
+                <button class="btn btn-toggle active" id="btn-decimal" onclick="setType('decimal')">0.1</button>
+                <button class="btn btn-toggle" id="btn-fraction" onclick="setType('fraction')">1/n</button>
+            </div>
+            
+            <div id="input-decimal-box" class="input-group">
+                <input type="number" id="inp-dec" step="0.1" value="0.7" onchange="updateViz()">
+            </div>
+            
+            <div id="input-fraction-box" class="input-group" style="display:none;">
+                <div class="fraction-inputs">
+                    <input type="number" id="inp-num" value="3">
+                    <input type="number" id="inp-den" value="5">
+                </div>
+            </div>
+            
+            <button class="btn" id="btn-action" onclick="handleAction()">表示</button>
+        </div>
+    </main>
+</div>
+
+<script>
+window.onerror = function(msg, url, line) {
+    document.getElementById('error-display').style.display = 'block';
+    document.getElementById('error-display').textContent = 'Error: ' + msg;
+};
+
+// --- State ---
+let currentMode = 'teach';
+let inputType = 'decimal';
+let question = null;
+let qIndex = 0;
+let score = 0;
+let startTime = 0;
+let timerInterval = null;
+
+function showScreen(id) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+    // Force display style update
+    document.getElementById(id).style.display = 'flex'; 
+    document.querySelectorAll('.screen:not(#'+id+')').forEach(s => s.style.display = 'none');
+}
+
+function goHome() {
+    showScreen('screen-home');
+    clearInterval(timerInterval);
+}
+
+function startMode(mode) {
+    currentMode = mode;
+    showScreen('screen-app');
+    
+    const title = mode === 'teach' ? '教示モード' : (mode === 'practice' ? '練習モード' : 'タイムアタック');
+    document.getElementById('mode-title').textContent = title;
+    
+    const timerEl = document.getElementById('timer');
+    if (timerEl) timerEl.style.visibility = mode === 'timeattack' ? 'visible' : 'hidden';
+
+    const inputArea = document.getElementById('input-area');
+    const qArea = document.getElementById('question-area');
+    const actionBtn = document.getElementById('btn-action');
+
+    if (mode === 'teach') {
+        if(inputArea) inputArea.style.display = 'flex';
+        if(qArea) qArea.style.display = 'none';
+        if(actionBtn) actionBtn.textContent = '表示';
+        renderLine(0.7, 'decimal');
+        updateExplanation('decimal', 0.7);
+    } else {
+        qIndex = 0;
+        score = 0;
+        startTime = Date.now();
+        if (mode === 'timeattack') {
+            timerInterval = setInterval(updateTimer, 100);
+        }
+        nextQuestion();
+    }
+}
+
+function setType(type) {
+    inputType = type;
+    document.getElementById('btn-decimal').className = `btn btn-toggle ${type === 'decimal' ? 'active' : ''}`;
+    document.getElementById('btn-fraction').className = `btn btn-toggle ${type === 'fraction' ? 'active' : ''}`;
+    
+    document.getElementById('input-decimal-box').style.display = type === 'decimal' ? 'flex' : 'none';
+    document.getElementById('input-fraction-box').style.display = type === 'fraction' ? 'flex' : 'none';
+    
+    if(currentMode === 'teach') updateViz();
+}
+
+function renderLine(value, type, denominator = 10) {
+    const svg = document.getElementById('svg-line');
+    if(!svg) return;
+    svg.innerHTML = ''; 
+
+    const max = Math.ceil(Math.max(value + 0.5, 1.2));
+    const width = 800;
+    const padding = 50;
+    const usefulWidth = width - (padding * 2);
+    const unitPixels = usefulWidth / max;
+    const yBase = 100;
+
+    // Draw Axis
+    drawLine(svg, padding, yBase, width - padding, yBase, '#333', 2);
+
+    const divCount = type === 'decimal' ? 10 : denominator;
+    
+    // Draw Ticks
+    for (let i = 0; i <= max; i++) {
+        const x = padding + (i * unitPixels);
+        drawLine(svg, x, yBase - 15, x, yBase + 15, '#333', 3);
+        drawText(svg, x, yBase + 35, i, 20, '#333');
+
+        if (i < max) {
+            for (let j = 1; j < divCount; j++) {
+                const sx = x + (j * (unitPixels / divCount));
+                drawLine(svg, sx, yBase - 8, sx, yBase + 8, '#999', 1);
+            }
+        }
+    }
+
+    // Highlight
+    if (currentMode === 'teach' || (question && question.revealed)) {
+        const targetX = padding + (value * unitPixels);
+        drawCircle(svg, targetX, yBase, 8, 'var(--secondary)');
+        
+        let textVal = type === 'decimal' ? value : `${Math.round(value*denominator)}/${denominator}`;
+        drawText(svg, targetX, yBase - 40, textVal, 24, 'var(--secondary)', 'bold');
+        
+        drawLine(svg, padding, yBase, targetX, yBase, 'var(--secondary)', 6);
+    }
+    
+    // Click Handler
+    if (currentMode !== 'teach' && question && question.qType === 'place' && !question.revealed) {
+        svg.onclick = (e) => {
+            const rect = svg.getBoundingClientRect();
+            const clickX = (e.clientX - rect.left) * (800 / rect.width);
+            const relativeX = clickX - padding;
+            const clickedVal = relativeX / unitPixels;
+            
+            const step = 1 / divCount;
+            const snappedVal = Math.round(clickedVal / step) * step;
+            
+            if (snappedVal < 0 || snappedVal > max) return;
+            checkAnswer(snappedVal);
+        }
+    } else {
+        svg.onclick = null;
+    }
+}
+
+function drawLine(svg, x1, y1, x2, y2, color, w) {
+    const l = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    l.setAttribute("x1", x1); l.setAttribute("y1", y1);
+    l.setAttribute("x2", x2); l.setAttribute("y2", y2);
+    l.setAttribute("stroke", color); l.setAttribute("stroke-width", w);
+    svg.appendChild(l);
+}
+function drawText(svg, x, y, text, size, color, weight='normal') {
+    const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    t.setAttribute("x", x); t.setAttribute("y", y);
+    t.setAttribute("fill", color); t.setAttribute("font-size", size);
+    t.setAttribute("text-anchor", "middle");
+    t.setAttribute("font-weight", weight);
+    t.textContent = text;
+    svg.appendChild(t);
+}
+function drawCircle(svg, cx, cy, r, fill) {
+    const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    c.setAttribute("cx", cx); c.setAttribute("cy", cy);
+    c.setAttribute("r", r); c.setAttribute("fill", fill);
+    svg.appendChild(c);
+}
+
+function updateViz() {
+    if(inputType === 'decimal') {
+        const val = parseFloat(document.getElementById('inp-dec').value);
+        if(isNaN(val)) return;
+        renderLine(val, 'decimal');
+        updateExplanation('decimal', val);
+    } else {
+        const n = parseInt(document.getElementById('inp-num').value);
+        const d = parseInt(document.getElementById('inp-den').value);
+        if(isNaN(n) || isNaN(d) || d===0) return;
+        renderLine(n/d, 'fraction', d);
+        updateExplanation('fraction', n, d);
+    }
+}
+
+function updateExplanation(type, val, den) {
+    const el = document.getElementById('explanation');
+    if(!el) return;
+    if (type === 'decimal') {
+        const tenthCount = Math.round(val * 10);
+        if (val < 1) {
+            el.textContent = `${val} は、1を10等分したうちの ${tenthCount}つ分です。`;
+        } else {
+            el.textContent = `${val} は、0.1が ${tenthCount}個あつまった数です。`;
+        }
+    } else {
+        el.textContent = `${val}/${den} は、1を ${den}等分したうちの ${val}つ分です。`;
+    }
+}
+
+function nextQuestion() {
+    const limit = currentMode === 'timeattack' ? 10 : 999;
+    if (currentMode === 'timeattack' && qIndex >= limit) {
+        finishGame();
+        return;
+    }
+
+    qIndex++;
+    
+    // Gen Question
+    const isDecimal = Math.random() > 0.5;
+    const qType = Math.random() > 0.5 ? 'read' : 'place'; 
+    
+    let val = 0, den = 10, num = 0;
+    
+    if (isDecimal) {
+        num = Math.floor(Math.random() * 25) + 1; 
+        val = num / 10;
+    } else {
+       const dens = [2,3,4,5,5,8,10];
+       den = dens[Math.floor(Math.random() * dens.length)];
+       num = Math.floor(Math.random() * (den * 2.5)) + 1;
+       val = num / den;
+    }
+    
+    question = {
+         type: isDecimal ? 'decimal' : 'fraction',
+         qType: qType,
+         val: val,
+         n: num,
+         d: den,
+         revealed: false
+    };
+
+    const inputArea = document.getElementById('input-area');
+    const qText = document.getElementById('q-text');
+    const qArea = document.getElementById('question-area');
+    const actionBtn = document.getElementById('btn-action');
+    
+    qArea.style.display = 'block';
+    
+    if (currentMode === 'timeattack') {
+        document.getElementById('q-count').textContent = `(${qIndex}/${limit})`;
+    } else {
+        document.getElementById('q-count').textContent = `Q.${qIndex}`;
+    }
+
+    if (qType === 'read') {
+        qText.textContent = isDecimal ? "矢印が指す「小数」を答えよう" : "矢印が指す「分数」を答えよう";
+        inputArea.style.display = 'flex';
+        inputArea.style.visibility = 'visible';
+        actionBtn.textContent = '決定';
+        
+        setType(isDecimal ? 'decimal' : 'fraction');
+        document.getElementById('inp-dec').value = '';
+        document.getElementById('inp-num').value = '';
+        if(!isDecimal) document.getElementById('inp-den').value = '';
+        
+        renderLine(val, isDecimal ? 'decimal' : 'fraction', den);
+        
+        // Draw Arrow for Question
+         const svg = document.getElementById('svg-line');
+         const unitPixels = (800-100) / Math.ceil(Math.max(val+0.5, 1.2));
+         const tx = 50 + (val * unitPixels);
+         drawArrow(svg, tx, 100);
+         
+    } else {
+        qText.textContent = isDecimal ? `${val} の場所をクリックしよう` : `${num}/${den} の場所をクリックしよう`;
+        inputArea.style.display = 'none'; // Hide whole control bar for cleaner look
+        renderLine(0, isDecimal ? 'decimal' : 'fraction', den); 
+    }
+    
+    document.getElementById('explanation').textContent = '';
+}
+
+function drawArrow(svg, x, yBase) {
+    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p.setAttribute("d", `M ${x} ${yBase-40} L ${x} ${yBase-10}`);
+    p.setAttribute("stroke", "red");
+    p.setAttribute("stroke-width", "4");
+    
+    // Manual arrow head to avoid marker issues if any
+    const head = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+    head.setAttribute("points", `${x-5} ${yBase-10}, ${x+5} ${yBase-10}, ${x} ${yBase}`);
+    head.setAttribute("fill", "red");
+    
+    svg.appendChild(p);
+    svg.appendChild(head);
+}
+
+function handleAction() {
+    if (currentMode === 'teach') {
+        updateViz();
+    } else {
+        if (question && question.qType === 'read') {
+            let userVal = 0;
+            if (question.type === 'decimal') {
+                userVal = parseFloat(document.getElementById('inp-dec').value);
+            } else {
+                const n = parseInt(document.getElementById('inp-num').value);
+                const d = parseInt(document.getElementById('inp-den').value);
+                userVal = n/d;
+            }
+            // Check NaN
+            if(isNaN(userVal)) return;
+
+            if (Math.abs(userVal - question.val) < 0.001) {
+                showFeedback(true);
+            } else {
+                showFeedback(false);
+                document.getElementById('explanation').style.color = 'red';
+                document.getElementById('explanation').textContent = `ざんねん… 正解は ${question.type==='decimal' ? question.val : question.n+'/'+question.d}`;
+            }
+        }
+    }
+}
+
+function checkAnswer(userVal) {
+    if(question.qType !== 'place') return;
+    
+    if (Math.abs(userVal - question.val) < 0.001) {
+        showFeedback(true);
+    } else {
+        showFeedback(false);
+         question.revealed = true;
+         renderLine(question.val, question.type, question.d);
+         document.getElementById('explanation').style.color = 'red';
+         document.getElementById('explanation').textContent = `そこではないよ！ 正解はここ。`;
+         
+         setTimeout(() => {
+             setTimeout(nextQuestion, 500);
+         }, 1500);
+         return;
+    }
+}
+
+function showFeedback(isCorrect) {
+    const fb = document.getElementById('feedback');
+    fb.textContent = isCorrect ? '⭕️' : '❌';
+    fb.style.display = 'block';
+    
+    setTimeout(()=> fb.style.display = 'none', 1000);
+
+    if (isCorrect) {
+        score++;
+        setTimeout(nextQuestion, 1000);
+    } else {
+        setTimeout(nextQuestion, 2000);
+    }
+}
+
+function updateTimer() {
+    const diff = Date.now() - startTime;
+    const min = Math.floor(diff / 60000);
+    const sec = Math.floor((diff % 60000) / 1000);
+    document.getElementById('timer').textContent = 
+        `${String(min).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
+}
+
+function finishGame() {
+    clearInterval(timerInterval);
+    const diff = Date.now() - startTime;
+    const sec = (diff/1000).toFixed(2);
+    alert(`終了！\nタイム: ${sec}秒\n正解数: ${score}/10`);
+    goHome();
+}
+</script>
+</body>
+</html>
